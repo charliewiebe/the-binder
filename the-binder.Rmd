@@ -1,0 +1,369 @@
+---
+pagetitle: "The Binder: Optimizing Pitch Calling in a Dugout Without Screens · Charlie Wiebe"
+output:
+  html_document:
+    theme: null
+    highlight: null
+    mathjax: null
+    self_contained: true
+    css: assets/binder.css
+    includes:
+      after_body: assets/scripts.html
+---
+
+<!--
+  The Binder · portfolio report and interactive app.
+  Knit with rmarkdown::render("the-binder.Rmd", output_file = "index.html").
+  Prose is ordinary Markdown. The ```{=html} blocks hold the interactive pieces: keep their ids,
+  which assets/app.js draws into. Data for the apps: data/report_data.json (embedded at the end).
+-->
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+```
+
+```{=html}
+<div id="tip" hidden></div>
+<div class="hero">
+<h1>The Binder</h1>
+<p class="dek">Optimizing pitch calling in a dugout without screens: a robust pitch grader, a pitch calling model tested against what actual results, a test of precise game plans against a mixed count card, and an AI agent that turns it into a printed binder prior to every game.</p>
+<p class="byline"><b>Charlie Wiebe</b> · December 2026</p>
+<nav class="toc" aria-label="Contents">
+      <a href="#problem">1. The problem</a><a href="#grader">2. The pitch grader</a><a href="#explorer">App: pitcher explorer</a>
+      <a href="#calling">3. Modeling the call</a><a href="#worth">4. What calling is worth</a><a href="#paper">5. From model to paper</a>
+      <a href="#plans">6. Game plan vs card</a><a href="#binder">7. The binder</a><a href="#viewer">App: binder viewer</a>
+    </nav>
+</div>
+```
+
+## MLB's ban on live dugout technology {#problem data-kicker="1 · The problem"}
+
+[In July 2026, MLB disabled clubs' custom tools on dugout iPads, reportedly due to a handful of teams integrating AI to inform pitch calling. This is far from the end of analytics-driven pitch calling; whatever a club's models know about which pitches to throw, to which locations, in what order, and in what situation, simply has to reach the dugout on paper.]{.lead}
+
+This raises a question the public record had not yet answered well: what is a pitch call actually worth? Game theory has long suggested pitchers leave value on the table. Weinstein-Gould (2009) tested whether pitchers mix their pitches optimally, and Kovash and Levitt (2009) found that pitchers appear to throw too many fastballs, estimating that better selection could be worth up to two wins a year. Markov decision and stochastic-game models have since derived count-based pitch policies (Sidhu and Caffo, 2014; Douglas et al., 2023), and one estimated that higher breaking ball usage could lower ERA by about 0.54 (Delgado, 2023). Separate work predicts the next pitch type (Hamilton et al., 2014; Sidle and Tran, 2018), links predictability to pitcher performance (Bock, 2015) and quantifies tunneling (Long, Judge and Pavlidis, 2017).
+
+Those estimates mostly come from inside the models that produced them. This project asks four questions and answers each by testing against what actually happened:
+
+1. How much is following a calling model worth, in runs, once it is scored on real plate appearances?
+2. Do some organizations call pitches better than others, and do these ranking persist?
+3. How much of the model's value survives the transfer onto a printed page?
+4. Can an agentic pipeline build, check, and grade that page for every game?
+
+## Pitch grader built from public data {#grader data-kicker="2 · Foundation"}
+
+Every call starts from what each pitch is worth. The grader breaks each pitch into five conditional outcomes: swing; called strike given a take; whiff given a swing; foul given contact; and batted-ball run value given a ball in play. Each outcome is a LightGBM model fit separately for each pitch group on 2021–2026 Statcast data. Every pitcher is graded only by models fit on other pitchers (five pitcher folds), so no grade includes his own results. Outcomes become runs through run expectancy for each of the 288 count, out and base states.
+
+From those models come the grades in the explorer below, on a scale where 100 is league average and 10 points is one standard deviation:
+
+- **Stuff+**: the run value of a pitch's shape (velocity, movement, spin, release, extension, arm angle, approach angles, separation from the fastball), averaged over the league's locations and counts. Movement is adjusted to league-median air density, so Coors Field doesn't penalize a pitcher.
+- **Location+** and **Pitch+**: the value of where pitches were thrown, and of shape and location together.
+- **Stuff+ and Pitching+ with results**: add what a pitcher's pitches did beyond what their shape and location predict (swing decisions, called strikes, whiffs, fouls, contact quality), each part shrunk by how much of it repeats.
+
+Held out of every modeling choice, the grader's summary grade, Pitching+ with results, predicted 2026 better than FanGraphs Pitching+, for both runs saved and K−BB%. The shape-only Stuff+ trails FanGraphs Stuff+; adding each pitcher's results is what erases the gap.
+
+```{=html}
+<div class="fig"><div class="tw"><table class="t" id="checks-table"></table></div>
+    <p class="cap">Correlation of each 2025 grade with the same pitcher's 2026 runs saved per 100 pitches and K−BB% (<span id="checks-n">—</span> pitchers in both seasons). Out-of-fold grades; the 2025→2026 pairs were held out of the shrinkage estimates and the location weight. The 2022–2025 column pools consecutive-season pairs.</p></div>
+```
+
+## Explore 2026 pitchers {#explorer data-kicker="Interactive · Pitch Grader 2026"}
+
+Pick any pitcher to see his grades, how his pitch selection compares with the calling model in section 3, and his pitch shapes, locations and release. The leaderboard ranks every pitch or pitcher; click a row to open him.
+
+```{=html}
+<div class="app" id="ex-app">
+    <div class="apphead">
+      <p class="apptitle">Pitch Grader 2026</p>
+      <div class="tabs" role="tablist" aria-label="Explorer views">
+        <button type="button" role="tab" id="ex-tab-p" aria-selected="true" data-v="p">Pitcher</button>
+        <button type="button" role="tab" id="ex-tab-l" aria-selected="false" data-v="l">Leaderboard</button>
+      </div>
+    </div>
+    <div class="appbody" id="ex-p">
+      <div class="controls">
+        <label class="field">Search<input id="ex-q" type="search" placeholder="Name or team" autocomplete="off"></label>
+        <label class="field">Pitcher<select id="ex-pitcher"></select></label>
+      </div>
+      <div class="who"><h4 id="ex-name">—</h4><p class="meta" id="ex-meta"></p></div>
+      <div class="stats" id="ex-stats"></div>
+      <div class="block"><h5>Arsenal grades</h5><div class="tw"><table class="t" id="ex-grades"></table></div>
+        <p class="note">Bars run from 100 toward 60 or 140. Percentiles rank the pitch against every 2026 pitch of its type with at least 100 thrown. Expected runs saved is the grader's value of these exact pitches; actual is what happened on them, each result valued at its league-average run value in that count. Both are per 100 pitches against an average pitch in the same count; ± is one standard error of the actual.</p></div>
+      <div class="block" id="ex-sel"><h5>Pitch selection against the calling model</h5>
+        <div class="stats" id="ex-selstats"></div>
+        <div class="tw" style="margin-top:12px"><table class="t" id="ex-mix"></table></div>
+        <p class="note" id="ex-selnote">Mix and Model are shares of his main pitches (thrown at least 3% of the time). Value vs his mix: runs per 100 pitches the pitch saves, thrown his usual way, against his usual mix in the same spots. Selection+ puts the runs his choices lost to the recommended mix on the 100 scale (higher is better), shrunk for small samples. Mixes here come from the full-season calling models, out of fold by pitcher, on a one-in-five sample of plate appearances; the headline estimates in section 4 come from the walk-forward replay.</p>
+        <p class="msg" id="ex-selnone" hidden>Too few of his pitches were evaluated by the calling model for a selection profile.</p></div>
+      <div class="block" id="ex-sit"><h5>Mix by situation: model vs actual</h5>
+        <div class="legend" id="ex-legend1"></div>
+        <div class="charts3" style="margin-top:8px">
+          <figure><p class="axlbl">By count</p><div class="chart" id="ex-sit-count"></div></figure>
+          <figure><p class="axlbl">By batter side</p><div class="chart" id="ex-sit-batter"></div></figure>
+          <figure><p class="axlbl">By the previous pitch</p><div class="chart" id="ex-sit-prev"></div></figure>
+        </div>
+        <p class="note">In each pair the top bar is the model's recommended mix and the bottom bar what he threw.</p></div>
+      <div class="block"><h5>Shape, location and release</h5>
+        <div class="legend" id="ex-legend2"></div>
+        <div class="charts3" style="margin-top:8px">
+          <figure><p class="axlbl">Movement · induced vertical break (in)</p><div class="chart" id="ex-mv"></div><p class="axlbl x">Horizontal break (in), arm side right</p></figure>
+          <figure><p class="axlbl">Location · catcher's view, ABS zone</p><div class="chart" id="ex-loc"></div><p class="axlbl x">Plate side (ft)</p></figure>
+          <figure><p class="axlbl">Release point · height (ft)</p><div class="chart" id="ex-rel"></div><p class="axlbl x">Release side (ft), arm side right</p></figure>
+        </div>
+        <p class="note">Large dots are averages, small dots a sample of his pitches, dashed rings the 2026 league average for the pitch type.</p></div>
+      <div class="block"><h5>Pitch traits and results</h5><div class="tw"><table class="t" id="ex-traits"></table></div>
+        <p class="note">Velocity in mph (top is the 95th percentile). Break in inches, horizontal positive to the arm side. Release side positive to the arm side. Zone is the ABS zone.</p></div>
+    </div>
+    <div class="appbody" id="ex-l" hidden>
+      <div class="controls">
+        <label class="field">Rank<select id="lb-view"><option value="pitch">Pitches</option><option value="pitcher">Pitchers</option></select></label>
+        <label class="field">Pitch type<select id="lb-type"></select></label>
+        <label class="field">Throws<select id="lb-hand"><option value="">Both</option><option value="R">Right</option><option value="L">Left</option></select></label>
+        <label class="field">Role<select id="lb-role"><option value="">All</option><option value="SP">Starters</option><option value="RP">Relievers</option></select></label>
+        <label class="field">Min pitches<input id="lb-min" type="number" min="0" step="50" value="250" style="width:7em"></label>
+        <label class="field">Search<input id="lb-q" type="search" placeholder="Name or team" autocomplete="off"></label>
+      </div>
+      <div class="tw"><table class="t click" id="lb-table"></table></div>
+      <button class="more" id="lb-more" type="button">Show 50 more</button>
+      <p class="note">Click a column to sort, again to flip it; click a row to open that pitcher. Gap is his share of the pitch minus the model's recommended share, in percentage points.</p>
+    </div>
+  </div>
+```
+
+## Modeling the call {#calling data-kicker="3 · Method"}
+
+The grader values a pitch against a league-average context. The calling models value each *choice* in its real context: for every pitch thrown, what would each pitch in this pitcher's arsenal have been worth, here, against this hitter?
+
+### Five outcomes, four blocks of context
+
+The calling models extend the same five-outcome chain, refit on 2.8 million pitches from 2022–2025 across four pitch families and five pitcher folds (100 models), so every pitcher is valued only by models that never saw him. Beyond the pitch's own traits and Stuff, they read four blocks of information a dugout has before the pitch:
+
+- **The hitter**: swing, chase, whiff and damage tendencies by pitch family and seven batter-relative location regions, built only from earlier games and shrunk toward league rates.
+- **Sequencing and tunneling**: the previous pitch's type, result and position at a tunnel point, and how many pitches of each family he has already seen in the plate appearance and the game.
+- **Predictability**: the probability a well-scouted hitter assigns to each pitch type, from a separate usage model trained on scouting-report usage by count and platoon side.
+- **Game state**: count, outs, runners, inning, score and times through the order.
+
+Each pitch type a pitcher could throw is valued as he would actually throw it, averaged over up to 48 representative pitches of his own of that type, count group and platoon side. Out of fold, the called-strike models reach an AUC of 0.98 and the swing models 0.87–0.90; during the season every model is boosted forward monthly on the season's pitches so far, relearning the 2026 automated strike zone without refitting the base.
+
+### The recommended mix
+
+A model that always called the single best pitch would be predictable. Instead, for each pitch the recommended mix *q* solves
+
+```{=html}
+<p class="eq">min<sub><i>q</i></sub> &nbsp;Σ<sub><i>t</i></sub> <i>q<sub>t</sub></i> (<i>a<sub>t</sub></i> + <i>b<sub>t</sub></i> <i>q<sub>t</sub></i>) &nbsp;+&nbsp; τ · KL(<i>q</i> ‖ <i>p</i>)</p>
+```
+
+where *b~t~* is each pitch's anticipation slope (the runs it loses as hitters expect it more, from a finite difference in predictability), *a~t~* is its value less *b~t~* times its usual share *p~t~*, and the Kullback–Leibler term (τ = 0.01 runs) anchors the mix to how the pitcher actually pitches. Values are calibrated to realized outcomes with slopes fixed on 2025, and the problem is solved exactly for every pitch. Section 6 tests that choice against precise game plans.
+
+
+### Testing against actual results
+
+Every pitch from June 1, 2026 (431,442) is replayed walk-forward: arsenals, usage, hitter profiles and calling models are rebuilt as of each date, so nothing is scored with information from its own future. Policies are scored with a sequential weighted doubly robust off-policy estimator (Dudík, Langford and Li, 2011) over whole plate appearances: per-pitch importance weights against a model of what pitchers usually throw are chained through each plate appearance and truncated at 30, with the model's own value of the policy as a control variate. Intervals come from 400 game-level bootstrap resamples. Weighted importance sampling is a model-free check, and paired resamples compare designs on identical plate appearances.
+
+## What calling is worth {#worth data-kicker="4 · Results"}
+
+[Pitch calling has real value, but less than best-pitch comparisons suggest, and it lives in count-by-count mix choices.]{.lead}
+
+### In-game choices add little beyond each pitcher's mix
+
+Pitchers threw the model's top-valued pitch **30.4%** of the time. Drawing at random from their own usual mix would have hit it **29.0%** of the time, and the recommended mix, which deliberately stays unpredictable, hits it **46.8%**. By the calibrated model, following the recommended mix is worth 0.32–0.54 runs per 100 pitches, or **1.2-2.1 runs per 100 plate appearances**. Scored on what actually happened after the ban, it saved **+0.61 runs per 100 PA**: positive, about a quarter of the model's own valuation.
+
+### Team differences are pitch mix, not calling
+
+Ranked on runs lost to the single best pitch, teams spread across about 54 runs a season after shrinkage. But almost all of that spread is the usual mix each staff throws (correlation 0.98), which does persist from 2025 to 2026 (rank correlation 0.50, 95% CI 0.20–0.70). The in-game calling part, the pitch thrown against the pitcher's own usual mix, is small and slightly favorable for every club, and shows no team effect in a model with crossed pitcher, catcher and team effects (team SD 0.00), no persistence (0.03, CI −0.36 to 0.40), and no shift when 140 pitchers changed teams.
+
+```{=html}
+<div class="fig">
+    <p class="figtitle">Runs lost to the single best pitch, per 100 pitches, split into pitch mix and in-game calling</p>
+    <p class="figsub">2026 after June 1, calibrated values. Sorted by total. Whiskers on the calling part are ±1 standard error.</p>
+    <div class="chart" id="teams-chart" role="img" aria-label="Bar chart: for each of 30 teams, the pitch-mix part of runs lost (0.9 to 1.14 per 100 pitches) is large and the calling part is small and negative"></div>
+    <div class="legend" style="margin-top:6px"><span class="k"><span class="dot" style="background:var(--accent)"></span>Pitch mix: usual mix vs the best pitch</span><span class="k"><span class="dot" style="background:var(--accent2)"></span>In-game calling: pitch thrown vs his usual mix (negative = better than random)</span></div>
+  </div>
+```
+
+### Single-pitch usage gaps mostly regress
+
+Pitchers whose usage of a pitch differed from the recommendation by 10 points or more in one half-season kept that gap in the other half only 37–43% of the time, though 90% kept its direction. Moving 10 points toward the recommendation is worth at most 1.2 runs a season for any qualified pitcher.
+
+### It holds up when hitters adapt
+
+If hitters adjust their expectations to the new mix at the rate the model itself estimates, 92% of the gain survives; even at five times that rate, 61% does. How fast real hitters adjust is a separate question, one that's difficult to answer (section 6).
+
+### It holds across splits
+
+Split by starters and relievers, batter side, times through the order, runners, late and close, and date, the live mix is positive in all 14 splits and the count card from section 5 in 13, and the model's own valuation barely moves (1.03–1.16 runs per 100 PA for the card, 2.13–2.44 for live). No split drives the result or reverses it. The card does relatively better with relievers and same-handed matchups, the live model with starters and the third time through the order, all within their intervals.
+
+```{=html}
+<div class="fig">
+    <p class="figtitle">Realized runs saved by split, after the ban</p>
+    <p class="figsub">Runs per 100 PA over what pitchers threw, with 95% game-bootstrap intervals. Each split is scored on its own plate appearances. Hover a row for its numbers.</p>
+    <div class="chart" id="robust-chart" role="img" aria-label="Interval chart of realized runs saved for the count card and the live model in 14 splits; both are positive in nearly every split and every interval overlaps the other"></div>
+    <div class="legend" style="margin-top:6px"><span class="k"><span class="dot" style="background:var(--accent)"></span>Value-optimized count card</span><span class="k"><span class="dot" style="background:var(--accent2)"></span>Live model</span></div>
+    <p class="cap">Each split has its own bootstrap, so the all-plate-appearance row's interval differs slightly from the headline estimate. Starters are the pitchers who threw their side's first pitch of the game.</p>
+  </div>
+```
+
+## From model to paper {#paper data-kicker="5 · Compression"}
+
+A dugout can no longer read off a model, but it can read paper. To find out how much survives, every printable design was built from earlier games only and scored identically on all 71,298 plate appearances after the ban: one mix per pitcher and batter side, count cards, decision trees on everything visible from the dugout (count, runners, times through the order, previous pitch and result, hitter profile), pre-game batter rows, and digit ranges a catcher can read off a wristband.
+
+```{=html}
+<div class="fig">
+    <p class="figtitle">How much of the live model's value each printable design keeps</p>
+    <p class="figsub">Share of the live model's value against printed lines per pitcher and batter side. Hover a point for its numbers.</p>
+    <div class="chart" id="ladder-chart" role="img" aria-label="Scatter chart of retained value against printed lines: one mix per side keeps 7%, averaged count cards about 40%, the value-optimized count card 49%, and the binder rebuilt each morning 70% in the backtest"></div>
+    <div class="legend" style="margin-top:6px"><span class="k"><span class="dot" style="background:var(--accent)"></span>Designs a binder can print the morning of</span><span class="k"><span class="dot" style="background:var(--panel);box-shadow:0 0 0 2px var(--gray)"></span>Comparisons that use the game's own situations</span><span class="k"><span class="dot" style="background:var(--gray)"></span>Other designs</span></div>
+    <p class="cap">League-wide after the ban, 95% game-bootstrap intervals (most narrower than the dots). The diamond is the binder as printed, from the 12-game backtest in section 7 — a different sample, where the cards kept 45% (averaged) and 53% (optimized).</p>
+  </div>
+```
+
+### What a cell should hold matters more than how many cells there are
+
+The first count card averaged the model's live recommendations across each count's situations, and kept **41%**. Trees on other dugout information never beat it, and pre-game batter rows added only 2 points. The bigger lever was the content of each cell: averaging the model's mixes is not the mix that does best across them. Solving the recommended mix's own objective once per cell, pooled over the pitcher's earlier situations in that count (the objective is linear in the values and slopes, and the KL term pools as a geometric mean of usage), keeps **49%** (95% CI 48–49%) with the same eight cells, more than any other design built from earlier games.
+
+::: callout
+Realized after the ban, the optimized card saved **+0.61 runs per 100 PA**, about **3.8 wins per 162 games**, matching the live model's own realized +0.61. A one-page card gave up half of the model's valuation and, on these data, none of its realized value. It was designed after these games were scored, so it is pre-registered for 2027 rather than claimed here.
+:::
+
+## A game plan or a count card? {#plans data-kicker="6 · Strategy"}
+
+[Pitch calling is often viewed as a game-long strategy, so the natural test is whether a precise plan beats the card. It was run three ways: on what actually happened in 2026, in a simulation where hitters learn the plan, and against the record of how fast hitters have caught up with real changes in pitchers' usage.]{.lead}
+
+### On 2026 outcomes, precision doesn't lose
+
+Every plan was built from earlier games only and scored on the same 71,298 post-ban plate appearances as the cards. As point estimates, the precise plans beat the card's +0.61: a decision tree on dugout information with one pitch per leaf (about six calls per pitcher and batter side) saved **+1.29** runs per 100 PA, and the model's best pitch in every situation **+2.24**. But none beats the card by a margin the data can confirm. A plan that always calls one pitch can only be checked where pitchers happened to throw it, an effective sample of 3–5% of plate appearances against 29% for the card. There the two estimators split: the best pitch's +2.24 leans on the model's own values, and the model-free check puts it at +0.99, just +0.19 over the card (95% CI −1.43 to 1.98).
+
+Two results are firm. Concrete calls matched to the card's mix leaf by leaf, an earlier binder design, did worse than the card (importance sampling −1.77 runs, CI −3.49 to −0.16). And sharper cards, which looked better over the whole period, got all of their edge in the first half (τ = 0.001: +2.71, then −0.28), so the card stays as frozen.
+
+```{=html}
+<div class="fig">
+    <p class="figtitle">Realized runs saved by each plan, after the ban</p>
+    <p class="figsub">Runs per 100 PA over what pitchers threw, 71,298 plate appearances. Bars are 95% game-bootstrap intervals for the doubly robust estimate; hollow dots are the model-free check. The right column is the share of situations where the plan names a single pitch. Hover a row for its numbers.</p>
+    <div class="chart" id="plans-chart" role="img" aria-label="Interval chart of realized runs saved by nine plans: precise plans have higher point estimates than the count card but wider intervals that overlap it; matched calls per leaf are lower"></div>
+    <div class="legend" style="margin-top:6px"><span class="k"><span class="dot" style="background:var(--accent)"></span>Doubly robust estimate</span><span class="k"><span class="dot" style="background:var(--panel);box-shadow:0 0 0 2px var(--ink2)"></span>Weighted importance sampling (model-free)</span><span class="k"><span class="sw dash"></span>The frozen count card</span></div>
+  </div>
+```
+
+### As hitters learn a plan, the edge fades
+
+The 2026 outcomes come from hitters who never saw any of these plans. In the simulation they do: each hitter's expectation moves from the pitcher's scouted usage toward the plan's own frequencies in what he can chart (pitcher, batter side, count and previous pitch), and each pitch pays the model's anticipation slope for being more expected. An adjustment of 1 means hitters know the plan's tendencies as well as they know a pitcher's tendencies today. The model's values are scaled to the share that shows up in real outcomes (measured below).
+
+A plan that always calls the same pitch in the same spot is the easiest thing to chart. The game-plan tree and the card's top pitch fall below the card once hitters reach an adjustment of about **0.3**, while the card gives up only about 0.13 runs per 100 PA per unit. The best pitch in every situation changes from hitter to hitter and holds its edge longer, to **1.75**. The live model, mixing in every situation as its objective intends, keeps the most (1.04 runs with no adjustment, 0.89 at twice the model's slope), but it needs a screen.
+
+```{=html}
+<div class="fig">
+    <p class="figtitle">Simulated runs saved as hitters learn each plan</p>
+    <p class="figsub">One-step values on every post-ban situation, runs per 100 PA over what pitchers threw. Adjustment is the share of the plan's tendencies hitters have learned times how hard they punish them, relative to the model's anticipation slope. Choose how the model's values are scaled:</p>
+    <div class="tabs" id="sim-world" role="tablist" aria-label="Calibration of the model's values"></div>
+    <div class="chart" id="sim-chart" role="img" aria-label="Line chart: precise plans start above the count card and fall below it as hitters adjust; the card and the live model decline slowly"></div>
+    <div class="legend" id="sim-legend" style="margin-top:6px"></div>
+    <p class="figtitle" style="margin-top:22px">Adjustment at which each plan falls to the card</p>
+    <div class="tw"><table class="t" id="be-table"></table></div>
+    <p class="cap">Calibrated: every contrast in the model's values scaled by the share that showed up in the thrown pitch's own outcome, after the ban (0.47) or before it (0.26). At face value the model's contrasts are taken as real, which 2026 does not support.</p>
+  </div>
+```
+
+### How fast do hitters learn? Public data can't say
+
+The break-evens become an answer only if we know how fast hitters catch up, so that was tested on real usage changes. From 2021 to 2026, 6,363 pitcher, pitch and batter-side combinations either moved 8 points or more in usage from one season to the next (1,607 up, 1,833 down, 332 new pitches) or stayed within 3 points (2,719). Each was followed through 1.12 million later pitches, measuring results beyond what the grader expects from shape and location against the pitch's own average. If hitters learn, a pitch thrown more often should get worse as they see more of it, relative to stable pitches.
+
+None of the estimates separates from zero, and every interval is about as wide as the whole effect the model's anticipation slope implies. Counting the batting team's own earlier plate appearances against the pitcher instead gives the same picture (each interval about ±1.5). A flat profile after the first 150 pitches also can't tell learning within those pitches from none at all. The break-evens stay scenarios, not estimates.
+
+```{=html}
+<div class="fig narrow">
+    <p class="figtitle">Change in results per unit of usage change, by pitches thrown since</p>
+    <p class="figsub">Runs per 100 pitches, batting team's view (up = worse for the pitcher), relative to the first 150 pitches after the change was set; 95% intervals from resampling pitchers.</p>
+    <div class="chart" id="learn-chart" role="img" aria-label="Four estimates near zero with intervals spanning roughly minus one to plus one, as wide as the full-learning effect of about 0.7 to 0.8"></div>
+  </div>
+```
+
+### Recalibrating the model makes the calls worse
+
+The simulation needed to know how much of the model's valuation is real, so that was measured directly. For every pitch thrown, the result was set against what the model said that pitch was worth relative to the pitcher's usual mix, split into his overall tendency, the count and the specific situation. After the ban, about half of each level showed up in what happened (pitcher 0.52, count 0.34, situation 0.50, standard errors 0.08–0.09); before it, the count level was unstable (−0.11 ± 0.15). Rebuilding the live mix and the card from values shrunk to match made both more timid, and both realized less. Outcomes in a replay carry no cost of hitters adjusting, so they reward any move in the right direction: they can confirm which way to lean, not how far.
+
+```{=html}
+<div class="fig"><div class="tw"><table class="t report" id="recal-table"></table></div>
+    <p class="cap">Realized runs saved per 100 PA after the ban; the comparison is paired on the same plate appearances, with 95% game-bootstrap intervals. Usage moved is the average share of the pitcher's usual mix each rule moves. The post-ban calibration is in sample, as an upper reference.</p></div>
+```
+
+::: callout
+Both have a place, but not the same place. The card stays the default: it is the only printable design whose value holds whatever hitters do. By the simulation's logic, precision pays where hitters have had the least chance to chart it, and where the card already leans hard on one pitch. Printing that call outright in the 20% of situations where the card gives it 70% or more added **+0.20 runs per 100 PA** on 2026 outcomes (95% CI −0.13 to 0.56) and holds up to an adjustment of 0.70. Game-plan and hybrid pages are the binder's next addition, to be pre-registered before they're claimed.
+:::
+
+## The binder {#binder data-kicker="7 · The agent"}
+
+The morning of each game, an agentic AI pipeline runs a deterministic pipeline end to end and prints a binder for a human to sign off. Every number the agent writes in its game notes is checked against the compiled model output.
+
+```{=html}
+<div class="pipe" aria-label="Pipeline steps">
+    <div class="step"><span class="n">01 · game card</span><b>Pull the game</b><p>Probable starter, lineup, active roster and same-day transactions from the MLB Stats API; postponed games skipped.</p></div>
+    <div class="step"><span class="n">02 · bullpen</span><b>Project usage</b><p>Expected batters faced for every pitcher from rest and recent workload; tired relievers and resting starters discounted.</p></div>
+    <div class="step"><span class="n">03 · re-value</span><b>Re-score history</b><p>Every situation in each pitcher's history re-valued against each hitter in today's lineup.</p></div>
+    <div class="step"><span class="n">04 · compile</span><b>Build the cards</b><p>An optimized count card per pitcher and batter side, plus a hitter row wherever one beats the card by 0.1 runs per 100 pitches.</p></div>
+    <div class="step"><span class="n">05 · check</span><b>Ten checks</b><p>Lineup, starter, bullpen coverage, thin samples, cells far from his usual mix, retained value, and a trace proving every printed number came from the model.</p></div>
+    <div class="step"><span class="n">06 · grade</span><b>Grade it after</b><p>The binder is graded against every pitch thrown: coverage, ranges hit, and how far the pitchers' choices sat from the page.</p></div>
+  </div>
+```
+
+Each cell prints the pitcher's pitches with digit ranges: **SL 0–4 · SI 5–8 · FF 9** means slider on digits 0 to 4, sinker on 5 to 8, four-seamer on 9. The catcher takes the next digit on a random strip printed with the binder, so the mix is thrown as written and stays unpredictable.
+
+### Backtest: September games
+
+The pipeline was run as of the morning of each of the Orioles' September games in 2026, and each binder was scored as printed on the situations that actually arose. It kept **70%** of the live model's value, ahead of every card on the same plate appearances, in every game. The backtest also caught two pitchers who appeared without a page — a same-day call-up and a reliever on a third straight day — and a postponed game that shared its ID with the makeup; the pipeline now handles all three.
+
+```{=html}
+<div class="fig"><div class="tw"><table class="t" id="bt-table"></table></div>
+    <p class="cap">Model values on the 432 plate appearances; 95% game-bootstrap intervals. Realized runs can't be measured on a sample this size (the interval is about ±5 runs per 100 PA), so the backtest tests the pipeline and the league-wide ladder carries the value estimate.</p></div>
+```
+
+## View a binder {#viewer data-kicker="Interactive · Binder viewer"}
+
+Every page the agent printed for the September games. Pick a game and a pitcher; each card is one row per count group, read left to right as digit ranges.
+
+```{=html}
+<div class="app" id="bv-app">
+    <div class="apphead"><p class="apptitle">Game-day binder</p><span class="note" id="bv-head" style="margin:0"></span></div>
+    <div class="appbody">
+      <div class="controls">
+        <label class="field">Game<select id="bv-game"></select></label>
+        <label class="field">Pitcher<select id="bv-pitcher"></select></label>
+        <div class="field">Batter side<div class="sides tabs" id="bv-side" role="tablist"></div></div>
+      </div>
+      <div class="bmeta" id="bv-stats"></div>
+      <div class="cardgrid">
+        <div class="block"><h5 id="bv-cardtitle">Count card</h5><div class="card" id="bv-card"></div></div>
+        <div class="block"><h5>Hitters on this side</h5><div class="lineup" id="bv-lineup"></div>
+          <p class="note" style="margin-top:8px">Outlined hitters get their own row (below) where it beats the card by at least 0.1 runs per 100 pitches at the model's values; the rest use the card.</p>
+          <div id="bv-rows" style="display:grid;gap:8px;margin-top:10px"></div></div>
+      </div>
+    </div>
+  </div>
+```
+
+
+### Pre-registered for 2027
+
+Before any 2027 game, the forward test was frozen in read-only addenda with SHA-256 hashes of every piece of code: the primary endpoint (runs saved by the printed count card), the estimator, the intervals, and the optimized card and morning-of binder as pre-specified secondaries. Next on the list: refit the grader on 2021–2025 and rerun the replay; add running-game costs and a win-expectancy reward for high-leverage spots; add game-plan and hybrid pages to the binder; run the backtest league-wide; and pre-register the new designs before the 2027 freeze.
+
+### References
+
+::: refs
+1. Bock, J. R. (2015). Pitch sequence complexity and long-term pitcher performance. *Sports*, 3(1), 40–55.
+2. Delgado, J. R. (2023). *Optimal pitch selection policies via Markov decision processes*. Bachelor's thesis, Harvard University.
+3. Douglas, C., Witt, E., Bendy, M., and Vorobeychik, Y. (2023). Computing an optimal pitching strategy in a baseball at-bat. *Proceedings of FLAIRS-36*.
+4. Dudík, M., Langford, J., and Li, L. (2011). Doubly robust policy evaluation and learning. *Proceedings of ICML 2011*.
+5. Hamilton, M., Hoang, P., Layne, L., Murray, J., Padgett, D., Stafford, C., and Tran, H. (2014). Applying machine learning techniques to baseball pitch prediction. *Proceedings of ICPRAM 2014*, 520–527.
+6. Kovash, K., and Levitt, S. D. (2009). Professionals do not play minimax: Evidence from Major League Baseball and the National Football League. NBER Working Paper 15347.
+7. Long, J., Judge, J., and Pavlidis, H. (2017). Introducing pitch tunnels. *Baseball Prospectus*, January 25.
+8. Sidhu, G., and Caffo, B. (2014). MONEYBaRL: Exploiting pitcher decision-making using reinforcement learning. *Annals of Applied Statistics*, 8(2), 926–955.
+9. Sidle, G., and Tran, H. (2018). Using multi-class classification methods to predict baseball pitch types. *Journal of Sports Analytics*, 4(1), 85–93.
+10. Weinstein-Gould, J. (2009). Keeping the hitter off balance: Mixed strategies in baseball. *Journal of Quantitative Analysis in Sports*, 5(2).
+:::
+
+```{=html}
+<footer class="foot">Charlie Wiebe · Built with R (data.table, LightGBM, targets), Python and d3. Public data only: Baseball Savant (Statcast) and the MLB Stats API. Grades and mixes are model estimates for the 2026 season.</footer>
+```
+
+```{r data, results = "asis"}
+# The apps' data: pitchers, arsenals, situational mixes, teams, ladder, backtest and the 12 binders (built by prep.py)
+json <- paste(readLines("data/report_data.json", warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+cat('\n```{=html}\n<script type="application/json" id="data">', gsub("</", "<\\/", json, fixed = TRUE), "</script>\n```\n", sep = "")
+```
